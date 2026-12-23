@@ -1,0 +1,338 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_sharedcommondataserviceforapps_fushimi"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      },
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_sharedteams_55e33"
+        },
+        "api": {
+          "name": "shared_teams"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "Fushimi 通知先 (ya_fushimi_notifyto)": {
+          "defaultValue": "なし",
+          "type": "String",
+          "metadata": {
+            "schemaName": "ya_fushimi_notifyto",
+            "description": "期限の近い食材を知らせる相手のメールアドレス。Teams のチャットで届く"
+          }
+        },
+        "Fushimi 通知する日数 (ya_fushimi_notifydays)": {
+          "defaultValue": 3,
+          "type": "Int",
+          "metadata": {
+            "schemaName": "ya_fushimi_notifydays",
+            "description": "期限の何日前から知らせるか。0 にすると当日と期限切れだけを知らせる"
+          }
+        },
+        "Fushimi 管理者のメール (ya_fushimi_adminmail)": {
+          "defaultValue": "なし",
+          "type": "String",
+          "metadata": {
+            "schemaName": "ya_fushimi_adminmail",
+            "description": "フローが失敗したときの通知の宛先。Teams のチャットで届く。「なし」にすると通知しない"
+          }
+        }
+      },
+      "triggers": {
+        "繰り返し": {
+          "recurrence": {
+            "frequency": "Day",
+            "interval": 1,
+            "timeZone": "Tokyo Standard Time",
+            "schedule": {
+              "hours": [
+                "6"
+              ],
+              "minutes": [
+                30
+              ]
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "3ff0c104-a641-4225-9770-4dfa6f7d236a"
+          },
+          "type": "Recurrence"
+        }
+      },
+      "actions": {
+        "期限当日判定の処理": {
+          "runAfter": {},
+          "type": "Scope",
+          "actions": {
+            "今日": {
+              "runAfter": {},
+              "type": "Compose",
+              "inputs": "@formatDateTime(convertTimeZone(utcNow(), 'UTC', 'Tokyo Standard Time'), 'yyyy-MM-dd')"
+            },
+            "対象の終わり": {
+              "runAfter": {
+                "今日": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Compose",
+              "inputs": "@concat(formatDateTime(addDays(outputs('今日'), parameters('Fushimi 通知する日数 (ya_fushimi_notifydays)')), 'yyyy-MM-dd'), 'T15:00:00Z')",
+              "description": "日本時間で、対象の最後の日が終わる時刻"
+            },
+            "行を一覧にする": {
+              "runAfter": {
+                "対象の終わり": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_fushimis",
+                  "$select": "ya_name,ya_bestby,ya_useby,ya_amount,ya_storagemethod",
+                  "$filter": "statecode eq 0 and (ya_amount eq null or ya_amount ne 0) and (ya_bestby lt @{outputs('対象の終わり')} or ya_useby lt @{outputs('対象の終わり')})"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "runtimeConfiguration": {
+                "paginationPolicy": {
+                  "minimumItemCount": 100000
+                }
+              }
+            },
+            "日本時間の日付にする": {
+              "runAfter": {
+                "行を一覧にする": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Select",
+              "inputs": {
+                "from": "@outputs('行を一覧にする')?['body/value']",
+                "select": {
+                  "品名": "@item()?['ya_name']",
+                  "賞味期限": "@if(empty(item()?['ya_bestby']), '', convertTimeZone(item()?['ya_bestby'], 'UTC', 'Tokyo Standard Time', 'yyyy/MM/dd'))",
+                  "消費期限": "@if(empty(item()?['ya_useby']), '', convertTimeZone(item()?['ya_useby'], 'UTC', 'Tokyo Standard Time', 'yyyy/MM/dd'))",
+                  "残量": "@item()?['ya_amount']",
+                  "保存方法": "@item()?['ya_storagemethod@OData.Community.Display.V1.FormattedValue']"
+                }
+              }
+            },
+            "早いほうの期限": {
+              "runAfter": {
+                "日本時間の日付にする": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Select",
+              "inputs": {
+                "from": "@body('日本時間の日付にする')",
+                "select": "@setProperty(item(), '期限', if(empty(item()?['賞味期限']), item()?['消費期限'], if(empty(item()?['消費期限']), item()?['賞味期限'], if(less(item()?['賞味期限'], item()?['消費期限']), item()?['賞味期限'], item()?['消費期限']))))"
+              }
+            },
+            "期限の近い順": {
+              "runAfter": {
+                "早いほうの期限": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Select",
+              "inputs": {
+                "from": "@sort(body('早いほうの期限'), '期限')",
+                "select": "@setProperty(item(), '状態', if(less(div(sub(ticks(item()?['期限']), ticks(outputs('今日'))), 864000000000), 0), '期限切れ', if(equals(div(sub(ticks(item()?['期限']), ticks(outputs('今日'))), 864000000000), 0), '今日まで', concat('あと ', string(div(sub(ticks(item()?['期限']), ticks(outputs('今日'))), 864000000000)), ' 日'))))"
+              }
+            },
+            "知らせる食材があるとき": {
+              "runAfter": {
+                "期限の近い順": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "greater": [
+                  "@length(body('期限の近い順'))",
+                  0
+                ]
+              },
+              "actions": {
+                "通知先の確認": {
+                  "runAfter": {},
+                  "type": "If",
+                  "expression": {
+                    "contains": [
+                      "@parameters('Fushimi 通知先 (ya_fushimi_notifyto)')",
+                      "@@"
+                    ]
+                  },
+                  "actions": {},
+                  "else": {
+                    "actions": {
+                      "通知先がないので失敗にする": {
+                        "runAfter": {},
+                        "type": "Compose",
+                        "inputs": "@int('環境変数「通知先」にメールアドレスを設定してください')",
+                        "description": "わざと失敗させて、「失敗したときの処理」で管理者に知らせる"
+                      }
+                    }
+                  }
+                },
+                "HTML_テーブルの作成": {
+                  "runAfter": {
+                    "通知先の確認": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Table",
+                  "description": "投稿の大きさの上限を超えないよう、50 件までにする",
+                  "inputs": {
+                    "from": "@take(body('期限の近い順'), 50)",
+                    "format": "HTML",
+                    "columns": [
+                      {
+                        "header": "状態",
+                        "value": "@item()?['状態']"
+                      },
+                      {
+                        "header": "品名",
+                        "value": "@item()?['品名']"
+                      },
+                      {
+                        "header": "賞味期限",
+                        "value": "@item()?['賞味期限']"
+                      },
+                      {
+                        "header": "消費期限",
+                        "value": "@item()?['消費期限']"
+                      },
+                      {
+                        "header": "残量",
+                        "value": "@item()?['残量']"
+                      },
+                      {
+                        "header": "保存方法",
+                        "value": "@item()?['保存方法']"
+                      }
+                    ]
+                  }
+                },
+                "チャットまたはチャネルでメッセージを投稿する": {
+                  "runAfter": {
+                    "HTML_テーブルの作成": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_teams",
+                      "operationId": "PostMessageToConversation",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                    },
+                    "parameters": {
+                      "poster": "Flow bot",
+                      "location": "Chat with Flow bot",
+                      "body/recipient": "@{parameters('Fushimi 通知先 (ya_fushimi_notifyto)')};",
+                      "body/messageBody": "<p>期限が近い食材と、期限が切れた食材が @{length(body('期限の近い順'))} 件あります。@{if(greater(length(body('期限の近い順')), 50), '期限の早い 50 件を表示しています。', '')}</p>@{body('HTML_テーブルの作成')}<p>使い切った食材は、残量を 0 にすると通知されなくなります。</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            }
+          }
+        },
+        "失敗したときの処理": {
+          "runAfter": {
+            "期限当日判定の処理": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Scope",
+          "actions": {
+            "管理者のメールがあるとき": {
+              "runAfter": {},
+              "type": "If",
+              "expression": {
+                "contains": [
+                  "@parameters('Fushimi 管理者のメール (ya_fushimi_adminmail)')",
+                  "@@"
+                ]
+              },
+              "actions": {
+                "管理者に通知する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_teams",
+                      "operationId": "PostMessageToConversation",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                    },
+                    "parameters": {
+                      "poster": "Flow bot",
+                      "location": "Chat with Flow bot",
+                      "body/recipient": "@{parameters('Fushimi 管理者のメール (ya_fushimi_adminmail)')};",
+                      "body/messageBody": "<p>[Fushimi] 食材の期限の通知に失敗しました</p><p>フロー「期限当日判定」の実行に失敗しました。</p><p><a href=\"https://make.powerautomate.com/environments/@{workflow()?['tags']?['environmentName']}/flows/@{workflow()?['name']}/runs/@{workflow()?['run']?['name']}\">実行の詳細</a></p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "失敗で終了する": {
+              "runAfter": {
+                "管理者のメールがあるとき": [
+                  "Succeeded",
+                  "Failed",
+                  "TimedOut",
+                  "Skipped"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "食材の期限の通知に失敗しました"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}
