@@ -1,0 +1,60 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<optionset Name="ya_class" localizedName="分類" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <OptionSetType>picklist</OptionSetType>
+  <IsGlobal>1</IsGlobal>
+  <IntroducedVersion>1.0.0.0</IntroducedVersion>
+  <IsCustomizable>1</IsCustomizable>
+  <displaynames>
+    <displayname description="分類" languagecode="1041" />
+  </displaynames>
+  <Descriptions>
+    <Description description="" languagecode="1041" />
+  </Descriptions>
+  <options>
+    <option value="100000000" ExternalValue="">
+      <labels>
+        <label description="肉" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000001" ExternalValue="">
+      <labels>
+        <label description="魚" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000002" ExternalValue="">
+      <labels>
+        <label description="野菜" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000003" ExternalValue="">
+      <labels>
+        <label description="果物" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000004" ExternalValue="">
+      <labels>
+        <label description="穀物" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000005" ExternalValue="">
+      <labels>
+        <label description="惣菜" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000006" ExternalValue="">
+      <labels>
+        <label description="デザート" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000007" ExternalValue="">
+      <labels>
+        <label description="菓子" languagecode="1041" />
+      </labels>
+    </option>
+    <option value="100000008" ExternalValue="">
+      <labels>
+        <label description="飲料" languagecode="1041" />
+      </labels>
+    </option>
+  </options>
+</optionset>
